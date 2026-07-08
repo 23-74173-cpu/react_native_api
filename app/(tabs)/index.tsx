@@ -1,13 +1,20 @@
-import { ScrollView, StyleSheet, View, TouchableOpacity, useWindowDimensions } from 'react-native';
+import { useCallback, useState } from 'react';
+import {
+  ActivityIndicator,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import api from '@/api/axiosConfig';
 import { ThemedText } from '@/components/themed-text';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { Colors } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
-
-// TODO: Replace with live data from the API in a later phase.
-const MOCK_USERS: { id: number; name: string; email: string }[] = [];
+import { useAuth } from '@/context/AuthContext';
+import { useFocusEffect, useRouter } from 'expo-router';
 
 const CARD_BG = '#1e293b';
 const CARD_TEXT_MUTED = '#94a3b8';
@@ -23,11 +30,53 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
 }
 
+type UserRecord = {
+  id: number;
+  name: string;
+  email: string;
+};
+
 export default function HomeScreen() {
-  const colorScheme = useColorScheme() ?? 'light';
+  const router = useRouter();
+  const { user, logout } = useAuth();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const textColor = Colors[colorScheme].text;
+
+  const [users, setUsers] = useState<UserRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchUsers = useCallback(async (showRefreshing = false) => {
+    if (showRefreshing) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
+
+    try {
+      const response = await api.get('/api/users');
+      if (response.data.success && Array.isArray(response.data.users)) {
+        setUsers(response.data.users);
+      } else {
+        setError('Could not load directory.');
+      }
+    } catch {
+      setError('Could not load directory.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchUsers();
+    }, [fetchUsers])
+  );
+
+  const handleLogout = () => {
+    logout();
+    router.replace('/(auth)/sign-in');
+  };
 
   const isTablet = width >= 768;
 
@@ -40,9 +89,61 @@ export default function HomeScreen() {
   const statNumberSize = Math.round(clamp(32, width * 0.11, 56));
   const tableRowVPadding = width < 400 ? 10 : width < 768 ? 14 : 16;
 
+  const renderTable = () => {
+    if (loading && users.length === 0) {
+      return (
+        <View style={styles.stateContainer}>
+          <ActivityIndicator size="large" color={LINK_BLUE} />
+        </View>
+      );
+    }
+
+    if (error) {
+      return (
+        <View style={styles.stateContainer}>
+          <ThemedText style={styles.errorText}>{error}</ThemedText>
+          <TouchableOpacity style={styles.retryButton} onPress={() => fetchUsers()}>
+            <ThemedText style={styles.retryButtonText}>Retry</ThemedText>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.table}>
+        <View
+          style={[
+            styles.tableHeaderRow,
+            { backgroundColor: TABLE_HEADER_BG, paddingHorizontal: tableHPadding, paddingVertical: Math.max(tableRowVPadding - 2, 10) },
+          ]}>
+          <ThemedText style={[styles.tableHeaderCell, styles.colId]}>ID</ThemedText>
+          <ThemedText style={[styles.tableHeaderCell, styles.colName]}>NAME</ThemedText>
+          <ThemedText style={[styles.tableHeaderCell, styles.colEmail]}>EMAIL ADDRESS</ThemedText>
+        </View>
+        {users.map((userRecord, index) => (
+          <View
+            key={userRecord.id}
+            style={[
+              styles.tableRow,
+              { paddingHorizontal: tableHPadding, paddingVertical: tableRowVPadding },
+              index % 2 === 1 && { backgroundColor: TABLE_ROW_ALT },
+            ]}>
+            <ThemedText style={[styles.tableCell, styles.colId]}>{userRecord.id}</ThemedText>
+            <ThemedText style={[styles.tableCell, styles.colName]} numberOfLines={1}>
+              {userRecord.name}
+            </ThemedText>
+            <ThemedText style={[styles.tableCell, styles.colEmail]} numberOfLines={1} ellipsizeMode="tail">
+              {userRecord.email}
+            </ThemedText>
+          </View>
+        ))}
+      </View>
+    );
+  };
+
   return (
     <ScrollView
-      style={[styles.container, isTablet && styles.containerTablet]}
+      style={[styles.container]}
       contentContainerStyle={[
         styles.contentContainer,
         {
@@ -50,9 +151,11 @@ export default function HomeScreen() {
           paddingBottom: insets.bottom + Math.max(sectionGap, 16),
           gap: sectionGap,
         },
-        isTablet && { alignSelf: 'center', maxWidth: CONTENT_MAX_WIDTH },
+        isTablet && { alignSelf: 'center', alignItems: 'center', maxWidth: CONTENT_MAX_WIDTH },
       ]}
-    >
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={() => fetchUsers(true)} tintColor={LINK_BLUE} />
+      }>
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
@@ -60,17 +163,13 @@ export default function HomeScreen() {
             Welcome back,
           </ThemedText>
           <View style={[styles.userRow, { gap: clamp(6, width * 0.02, 10) }]}>
-            <IconSymbol name="person.fill" size={clamp(18, width * 0.056, 26)} color={textColor} />
+            <IconSymbol name="person.fill" size={clamp(18, width * 0.056, 26)} color="#11181C" />
             <ThemedText type="title" style={[styles.userName, { fontSize: titleSize, lineHeight: titleSize + 6 }]}>
-              User
+              {user?.name ?? 'User'}
             </ThemedText>
           </View>
         </View>
-        <TouchableOpacity style={styles.logOutTouchable}>
-          {/*
-           * TODO: Wire up Log Out functionality in a later phase.
-           * This should navigate to sign-in or clear auth state.
-           */}
+        <TouchableOpacity style={styles.logOutTouchable} onPress={handleLogout}>
           <ThemedText style={[styles.logOut, { color: LINK_BLUE, fontSize: clamp(13, width * 0.036, 15) }]}>
             Log Out
           </ThemedText>
@@ -78,19 +177,42 @@ export default function HomeScreen() {
       </View>
 
       {/* Stats Card */}
-      <View style={[styles.statsCard, { backgroundColor: CARD_BG, padding: cardPadding, borderRadius: cardRadius }]}>
+      <View
+        style={[
+          styles.statsCard,
+          { backgroundColor: CARD_BG, padding: cardPadding, borderRadius: cardRadius },
+        ]}>
         <View style={styles.statsCardHeader}>
-          <ThemedText style={[styles.statsCardLabel, { color: CARD_TEXT_MUTED, fontSize: clamp(13, width * 0.036, 15) }]}>
+          <ThemedText
+            style={[
+              styles.statsCardLabel,
+              { color: CARD_TEXT_MUTED, fontSize: clamp(13, width * 0.036, 15) },
+            ]}>
             Total Registered Members
           </ThemedText>
-          <View style={[styles.liveBadge, { paddingHorizontal: clamp(8, width * 0.025, 12), paddingVertical: clamp(2, width * 0.008, 4) }]}>
+          <View
+            style={[
+              styles.liveBadge,
+              {
+                paddingHorizontal: clamp(8, width * 0.025, 12),
+                paddingVertical: clamp(2, width * 0.008, 4),
+              },
+            ]}>
             <ThemedText style={[styles.liveBadgeText, { fontSize: clamp(10, width * 0.028, 13) }]}>
               LIVE
             </ThemedText>
           </View>
         </View>
-        <ThemedText style={[styles.statsCardNumber, { fontSize: statNumberSize, lineHeight: statNumberSize + 4, marginTop: clamp(6, width * 0.02, 12) }]}>
-          {MOCK_USERS.length}
+        <ThemedText
+          style={[
+            styles.statsCardNumber,
+            {
+              fontSize: statNumberSize,
+              lineHeight: statNumberSize + 4,
+              marginTop: clamp(6, width * 0.02, 12),
+            },
+          ]}>
+          {users.length}
         </ThemedText>
       </View>
 
@@ -99,41 +221,7 @@ export default function HomeScreen() {
         System Directory
       </ThemedText>
 
-      {/* Table */}
-      {
-        /*
-         * The table uses flex column widths that reflow naturally.
-         * On tablets (>= 768dp) it stays readable with the content max-width;
-         * on very narrow phones the email text truncates with an ellipsis.
-         * If more columns are added later, consider wrapping in a horizontal
-         * ScrollView for narrow widths.
-         */
-      }
-      <View style={styles.table}>
-        <View style={[styles.tableHeaderRow, { backgroundColor: TABLE_HEADER_BG, paddingHorizontal: tableHPadding, paddingVertical: Math.max(tableRowVPadding - 2, 10) }]}>
-          <ThemedText style={[styles.tableHeaderCell, styles.colId]}>ID</ThemedText>
-          <ThemedText style={[styles.tableHeaderCell, styles.colName]}>NAME</ThemedText>
-          <ThemedText style={[styles.tableHeaderCell, styles.colEmail]}>EMAIL ADDRESS</ThemedText>
-        </View>
-        {MOCK_USERS.map((user, index) => (
-          <View
-            key={user.id}
-            style={[
-              styles.tableRow,
-              { paddingHorizontal: tableHPadding, paddingVertical: tableRowVPadding },
-              index % 2 === 1 && { backgroundColor: TABLE_ROW_ALT },
-            ]}
-          >
-            <ThemedText style={[styles.tableCell, styles.colId]}>{user.id}</ThemedText>
-            <ThemedText style={[styles.tableCell, styles.colName]} numberOfLines={1}>
-              {user.name}
-            </ThemedText>
-            <ThemedText style={[styles.tableCell, styles.colEmail]} numberOfLines={1} ellipsizeMode="tail">
-              {user.email}
-            </ThemedText>
-          </View>
-        ))}
-      </View>
+      {renderTable()}
     </ScrollView>
   );
 }
@@ -141,11 +229,10 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  containerTablet: {
-    alignItems: 'center',
+    backgroundColor: '#f0f0f0',
   },
   contentContainer: {
+    flexGrow: 1,
     paddingBottom: 24,
   },
   header: {
@@ -198,6 +285,27 @@ const styles = StyleSheet.create({
   },
   sectionHeader: {
     marginTop: 4,
+  },
+  stateContainer: {
+    minHeight: 120,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 12,
+  },
+  errorText: {
+    color: '#ef4444',
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  retryButton: {
+    backgroundColor: LINK_BLUE,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  retryButtonText: {
+    color: '#fff',
+    fontWeight: '600',
   },
   table: {
     borderRadius: 12,

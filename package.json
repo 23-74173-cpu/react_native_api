@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "scripts": {
     "start": "expo start",
+    "server": "ts-node server.ts",
     "reset-project": "node ./scripts/reset-project.js",
     "android": "expo start --android",
     "ios": "expo start --ios",
@@ -16,7 +17,6 @@
     "@react-navigation/elements": "^2.6.3",
     "@react-navigation/native": "^7.1.8",
     "axios": "^1.18.1",
-    "bcrypt": "^6.0.0",
     "cors": "^2.8.6",
     "expo": "~54.0.34",
     "expo-constants": "~18.0.13",
